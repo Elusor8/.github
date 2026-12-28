@@ -89,11 +89,11 @@ class SecretScanBehavior(unittest.TestCase):
         self.assert_clean(self.scan())
 
     def test_a_new_secret_fails_without_printing_it(self) -> None:
-        secret = matching_text("new")
-        self.commit("code.ts", secret)
+        text = matching_text("new")
+        self.commit("code.ts", text)
         result = self.scan()
         self.assert_found(result, "code.ts")
-        self.assertNotIn(secret.split('"')[1], result.stdout + result.stderr)
+        self.assertNotIn(text.split('"')[1], result.stdout + result.stderr)
 
     def test_it_works_from_the_checkout_and_references_the_workflow_uses(self) -> None:
         clean = self.commit("code.ts", "export {};\n")
@@ -153,6 +153,19 @@ class SecretScanBehavior(unittest.TestCase):
         first = self.commit("code.ts", matching_text("hidden").rstrip() + " # gitleaks:allow\n")
         self.commit(".gitleaksignore", f"{first}:code.ts:generic-api-key:1\n")
         self.assert_found(self.scan(), "code.ts")
+
+    def test_a_file_git_takes_for_binary_is_still_read(self) -> None:
+        self.commit("data.txt", "\0\n" + matching_text("binary"))
+        self.assert_found(self.scan(), "data.txt")
+
+    def test_real_binary_files_pass(self) -> None:
+        noise = b"".join(hashlib.sha512(str(n).encode()).digest() for n in range(40_000))
+        (self.repo / "image.bin").write_bytes(noise)
+        self.commit("code.ts", "export {};\n")
+        self.assert_clean(self.scan())
+        (self.repo / "image.bin").write_bytes(noise[::-1])
+        self.commit("later.ts", matching_text("after a binary"))
+        self.assert_found(self.scan(), "later.ts")
 
     def test_an_exception_works_once_it_is_on_the_base(self) -> None:
         self.commit("code.ts", matching_text("reviewed"))

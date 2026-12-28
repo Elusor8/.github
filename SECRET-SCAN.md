@@ -2,7 +2,7 @@
 
 One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull request for passwords, keys and tokens. An organization ruleset makes it required, so repositories need no copy of their own.
 
-**Merging this file turns nothing on.** Until the ruleset exists, the scan runs only on pull requests in this repository.
+**Merging this file turns nothing on in other repositories.** Until the ruleset exists, the scan runs only on pull requests in this repository.
 
 ## What it checks
 
@@ -12,7 +12,9 @@ One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull re
 - Exceptions come from the base branch, so a pull request cannot approve its own finding.
 - Findings are printed as `commit:file:rule:line`, never the value.
 
-It does not read commit messages, pull request text, or files inside archives.
+It does not read commit messages, pull request text, files inside archives, or text saved as UTF-16. Gitleaks' defaults also skip some files by name, such as images, PDFs, Office documents, lock files and `node_modules`.
+
+It compares a pull request with its base branch at the time it runs. Changing the base branch does not start a new scan, so push again after changing it.
 
 ## The setting to turn on
 
