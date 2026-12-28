@@ -226,7 +226,12 @@ class SecretScanBehavior(unittest.TestCase):
 
 class SecretScanWorkflow(unittest.TestCase):
     def test_it_runs_on_every_pull_request_and_merge_queue_entry(self) -> None:
-        self.assertIn("\non:\n  pull_request:\n  merge_group:\n\n", TEXT)
+        triggers = [line for line in TEXT.split("\non:\n")[1].split("\n\n")[0].split("\n") if "#" not in line]
+        self.assertEqual(triggers, [
+            "  pull_request:",
+            "    types: [opened, synchronize, reopened, edited]",
+            "  merge_group:",
+        ])
         self.assertNotRegex(TEXT, r"(?m)^\s+(if|paths|paths-ignore|branches|continue-on-error):")
 
     def test_it_compares_the_change_with_its_base_branch_or_merge_queue_base(self) -> None:

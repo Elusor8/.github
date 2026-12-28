@@ -14,7 +14,7 @@ One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull re
 
 It does not read commit messages, pull request text, files inside archives, or text saved as UTF-16. Gitleaks' defaults also skip some files by name, such as images, PDFs, Office documents, lock files and `node_modules`.
 
-It compares a pull request with its base branch at the time it runs. Changing the base branch does not start a new scan, so push again after changing it.
+It compares a pull request with its base branch at the time it runs. In this repository, changing the base branch starts a new scan. Through the ruleset it may not, and the result from the old base branch can still count as a pass. If you change a pull request's base branch, push again before merging. This matters most when the ruleset covers more than one branch.
 
 ## The setting to turn on
 
