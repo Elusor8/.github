@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -29,7 +30,8 @@ def run(args, cwd, env=None):
     return subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, check=False)
 
 
-@unittest.skipUnless(sys.platform == "linux", "the pinned gitleaks download is for Linux")
+@unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64",
+                     "the pinned gitleaks download is for Linux on x86-64")
 class SecretScanBehavior(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -93,9 +95,11 @@ class SecretScanBehavior(unittest.TestCase):
         self.commit("code.ts", text)
         result = self.scan()
         self.assert_found(result, "code.ts")
-        self.assertNotIn(text.split('"')[1], result.stdout + result.stderr)
-        for leftover in ["report.json", "scan.log"]:
-            self.assertNotIn(text.split('"')[1], (self.temp / leftover).read_text())
+        value = text.split('"')[1]
+        written = [result.stdout, result.stderr, *((self.temp / name).read_text() for name in ["report.json", "scan.log"])]
+        for start in range(len(value) - 11):
+            for output in written:
+                self.assertNotIn(value[start:start + 12], output)
 
     def test_it_works_from_the_checkout_and_references_the_workflow_uses(self) -> None:
         clean = self.commit("code.ts", "export {};\n")
@@ -196,6 +200,12 @@ class SecretScanBehavior(unittest.TestCase):
         blob = self.git("rev-parse", "HEAD~1:code.ts")
         (self.repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
         self.assert_stopped(self.scan(), "Git cannot read every commit in this change.")
+
+    def test_exceptions_that_cannot_be_looked_up_stop_the_scan(self) -> None:
+        self.commit("code.ts", "export {};\n")
+        tree = self.git("rev-parse", "main^{tree}")
+        (self.repo / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+        self.assert_stopped(self.scan(), "The base branch cannot be listed.")
 
     def test_a_merge_of_three_branches_stops_the_scan(self) -> None:
         for name in ["one", "two"]:
