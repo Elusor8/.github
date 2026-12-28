@@ -23,7 +23,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           case "$REPOSITORY" in
-            Elusor8/inbox-cos|Elusor8/.github)
+            Elusor8/*inbox-cos|Elusor8/.github)
               ;;
             *)
               echo "::error::unrecognized required-workflow target: $REPOSITORY"
@@ -49,7 +49,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           case "$REPOSITORY" in
-            Elusor8/inbox-cos)
+            Elusor8/*inbox-cos)
               python -m pip install ".[dev]"
               python -m pytest tests/ -q
               ;;

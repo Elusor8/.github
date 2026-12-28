@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -34,16 +36,32 @@ class InboxCosRequiredWorkflowTests(unittest.TestCase):
         guard = text.index('case "$REPOSITORY" in')
         checkout = text.index("uses: actions/checkout@")
         self.assertLess(guard, checkout)
-        self.assertIn("Elusor8/inbox-cos|Elusor8/.github)", text)
+        self.assertIn("Elusor8/*inbox-cos|Elusor8/.github)", text)
         self.assertIn('echo "::error::unrecognized required-workflow target: $REPOSITORY"', text)
         self.assertIn("exit 1", text)
+
+    def test_target_check_accepts_the_repository_under_its_old_and_new_names(self) -> None:
+        step = self.workflow_text().split("- name: Reject unrecognized required-workflow target\n", 1)[1]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+        for repository, accepted in [
+            ("Elusor8/inbox-cos", True),
+            ("Elusor8/renamed-inbox-cos", True),
+            ("Elusor8/.github", True),
+            ("Elusor8/inbox-cos-tools", False),
+            ("someone-else/inbox-cos", False),
+        ]:
+            with self.subTest(repository=repository):
+                result = subprocess.run(
+                    ["bash", "-c", script], env={"REPOSITORY": repository}, capture_output=True, check=False
+                )
+                self.assertEqual(result.returncode == 0, accepted)
 
     def test_repository_contract_has_no_conditional_skip_path(self) -> None:
         text = self.workflow_text()
 
         self.assertNotRegex(text, r"(?m)^\s+if:\s*")
         self.assertIn('case "$REPOSITORY" in', text)
-        self.assertIn("Elusor8/inbox-cos)", text)
+        self.assertIn("Elusor8/*inbox-cos)", text)
         self.assertIn("Elusor8/.github)", text)
         self.assertIn("python -m pytest tests/ -q", text)
         self.assertIn("python -m unittest discover -s tests -v", text)
