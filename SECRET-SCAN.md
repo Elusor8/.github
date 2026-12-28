@@ -8,7 +8,8 @@ One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull re
 
 - Every commit a pull request adds, including lines later removed and changes made only in a merge commit.
 - It does not re-check history already on the base branch. Clean that up separately.
-- Rules are gitleaks' defaults. A pull request cannot change them, or approve its own finding.
+- Rules are gitleaks' defaults, the same for every repository. A repository's own custom rules are not used.
+- Exceptions come from the base branch, so a pull request cannot approve its own finding.
 - Findings are printed as `commit:file:rule:line`, never the value.
 
 It does not read commit messages, pull request text, or files inside archives.
@@ -34,4 +35,4 @@ To undo it, set the status to **Disabled**.
 ## When it reports something
 
 - **Real secret:** replace it first, because it is already in the repository. Then rebuild the branch without that commit.
-- **Not a secret,** such as made-up test data: change the test data if you can. Otherwise add the printed line to `.gitleaksignore` on the base branch, in its own reviewed pull request, then run the scan again. An exception covers one line in one commit, so rebasing the branch needs a new one.
+- **Not a secret,** such as made-up test data: if you can, change the test data in the commit that added it. A later commit that removes it still fails. Otherwise add the printed line to `.gitleaksignore` on the base branch, in its own reviewed pull request, then run the scan again. An exception covers one line in one commit, so rebasing the branch needs a new one. After a merge conflict the printed path can start with `b/`; keep that in the exception.

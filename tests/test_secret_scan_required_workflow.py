@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -20,7 +21,7 @@ def step_script(name: str) -> str:
     return textwrap.dedent(step.split("        run: |\n", 1)[1])
 
 
-def made_up_secret(seed: str) -> str:
+def matching_text(seed: str) -> str:
     return 'api_key = "' + hashlib.sha256(seed.encode()).hexdigest() + '"\n'
 
 
@@ -28,6 +29,7 @@ def run(args, cwd, env=None):
     return subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True, check=False)
 
 
+@unittest.skipUnless(sys.platform == "linux", "the pinned gitleaks download is for Linux")
 class SecretScanBehavior(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -87,20 +89,34 @@ class SecretScanBehavior(unittest.TestCase):
         self.assert_clean(self.scan())
 
     def test_a_new_secret_fails_without_printing_it(self) -> None:
-        secret = made_up_secret("new")
+        secret = matching_text("new")
         self.commit("code.ts", secret)
         result = self.scan()
         self.assert_found(result, "code.ts")
         self.assertNotIn(secret.split('"')[1], result.stdout + result.stderr)
 
+    def test_it_works_from_the_checkout_and_references_the_workflow_uses(self) -> None:
+        clean = self.commit("code.ts", "export {};\n")
+        leaking = self.commit("later.ts", matching_text("later"))
+        base = self.git("rev-parse", "main")
+        checkout = self.repo.parent / "checkout"
+        self.git("clone", "--quiet", "--no-checkout", str(self.repo), str(checkout))
+        self.repo = checkout
+        self.git("checkout", "--quiet", "--detach", leaking)
+        self.git("branch", "--quiet", "--delete", "--force", "change")
+        for reference in ["refs/remotes/origin/main", base]:
+            with self.subTest(reference=reference):
+                self.assert_clean(self.scan(base=reference, head=clean))
+                self.assert_found(self.scan(base=reference, head=leaking), "later.ts")
+
     def test_a_secret_removed_later_in_the_change_still_fails(self) -> None:
-        self.commit("code.ts", made_up_secret("removed"))
+        self.commit("code.ts", matching_text("removed"))
         self.commit("code.ts", "export {};\n")
         self.assert_found(self.scan(), "code.ts")
 
     def test_a_secret_already_on_the_base_does_not_block_new_work(self) -> None:
         self.git("checkout", "--quiet", "main")
-        self.commit("old.ts", made_up_secret("old"))
+        self.commit("old.ts", matching_text("old"))
         self.git("checkout", "--quiet", "-B", "change")
         self.commit("code.ts", "export {};\n")
         self.assert_clean(self.scan())
@@ -108,7 +124,7 @@ class SecretScanBehavior(unittest.TestCase):
     def test_bringing_the_base_into_the_change_does_not_report_the_base(self) -> None:
         self.commit("code.ts", "export {};\n")
         self.git("checkout", "--quiet", "main")
-        self.commit("old.ts", made_up_secret("old"))
+        self.commit("old.ts", matching_text("old"))
         self.git("checkout", "--quiet", "change")
         self.git("merge", "--quiet", "--no-edit", "main")
         self.assert_clean(self.scan())
@@ -123,23 +139,23 @@ class SecretScanBehavior(unittest.TestCase):
     def test_a_secret_added_only_in_a_merge_commit_fails(self) -> None:
         self.start_merge()
         (self.repo / "shared.txt").write_text("both\n")
-        self.commit("added.ts", made_up_secret("merge"))
+        self.commit("added.ts", matching_text("merge"))
         self.assert_found(self.scan(), "added.ts")
 
     def test_a_secret_added_while_resolving_a_conflict_fails(self) -> None:
         self.start_merge()
-        self.commit("shared.txt", made_up_secret("conflict"))
+        self.commit("shared.txt", matching_text("conflict"))
         self.assert_found(self.scan(), "b/shared.txt")
 
     def test_the_change_cannot_hide_its_own_secret(self) -> None:
         (self.repo / ".gitattributes").write_text("* -diff\n")
         (self.repo / ".gitleaks.toml").write_text('[allowlist]\npaths = [".*"]\n')
-        first = self.commit("code.ts", made_up_secret("hidden").rstrip() + " # gitleaks:allow\n")
+        first = self.commit("code.ts", matching_text("hidden").rstrip() + " # gitleaks:allow\n")
         self.commit(".gitleaksignore", f"{first}:code.ts:generic-api-key:1\n")
         self.assert_found(self.scan(), "code.ts")
 
     def test_an_exception_works_once_it_is_on_the_base(self) -> None:
-        self.commit("code.ts", made_up_secret("reviewed"))
+        self.commit("code.ts", matching_text("reviewed"))
         reported = self.scan()
         self.assert_found(reported, "code.ts")
         fingerprint = next(line for line in reported.stdout.splitlines() if ":code.ts:" in line)
@@ -147,7 +163,7 @@ class SecretScanBehavior(unittest.TestCase):
         self.commit(".gitleaksignore", fingerprint + "\n")
         self.git("checkout", "--quiet", "change")
         self.assert_clean(self.scan())
-        self.commit("code.ts", made_up_secret("another"))
+        self.commit("code.ts", matching_text("another"))
         self.assert_found(self.scan(), "code.ts")
 
     def test_an_unreadable_base_change_or_commit_stops_the_scan(self) -> None:
@@ -181,6 +197,16 @@ class SecretScanWorkflow(unittest.TestCase):
     def test_it_runs_on_every_pull_request_and_merge_queue_entry(self) -> None:
         self.assertIn("\non:\n  pull_request:\n  merge_group:\n\n", TEXT)
         self.assertNotRegex(TEXT, r"(?m)^\s+(if|paths|paths-ignore|branches|continue-on-error):")
+
+    def test_it_compares_the_change_with_its_base_branch_or_merge_queue_base(self) -> None:
+        head = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+        self.assertIn(f"          ref: {head}\n          fetch-depth: 0\n", TEXT)
+        self.assertIn(f"          HEAD: {head}\n", TEXT)
+        self.assertIn(
+            "          BASE: ${{ github.event.pull_request && format('refs/remotes/origin/{0}', "
+            "github.event.pull_request.base.ref) || github.event.merge_group.base_sha }}\n",
+            TEXT,
+        )
 
     def test_it_is_read_only_and_uses_no_secrets(self) -> None:
         self.assertEqual(TEXT.count("permissions:"), 1)
