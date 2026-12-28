@@ -1,0 +1,37 @@
+# Shared secret scan
+
+One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull request for passwords, keys and tokens. An organization ruleset makes it required, so repositories need no copy of their own.
+
+**Merging this file turns nothing on.** Until the ruleset exists, the scan runs only on pull requests in this repository.
+
+## What it checks
+
+- Every commit a pull request adds, including lines later removed and changes made only in a merge commit.
+- It does not re-check history already on the base branch. Clean that up separately.
+- Rules are gitleaks' defaults. A pull request cannot change them, or approve its own finding.
+- Findings are printed as `commit:file:rule:line`, never the value.
+
+It does not read commit messages, pull request text, or files inside archives.
+
+## The setting to turn on
+
+An organization owner does this once.
+
+1. Organization **Settings**, then **Repository**, then **Rulesets**, then **New branch ruleset**.
+2. Name: `Secret scan`. Enforcement status: **Evaluate**. This reports results and blocks nothing.
+3. Target repositories: start with one or two. Target branches: the default branch, plus any other branch that is deployed.
+4. Select **Require workflows to pass before merging**. Choose the `.github` repository, the `main` branch, and `.github/workflows/secret-scan-required.yml`.
+5. Create it. Check one ordinary pull request that passes, and one with a made-up key that fails.
+6. Add the other repositories. Change the status to **Active** when the results look right.
+
+Before making it Active:
+
+- **It blocks direct pushes to the target branches.** Every change has to arrive by pull request, so check whether any bot or person pushes directly.
+- Pull requests that were already open may need a new push before the scan runs.
+
+To undo it, set the status to **Disabled**.
+
+## When it reports something
+
+- **Real secret:** replace it first, because it is already in the repository. Then rebuild the branch without that commit.
+- **Not a secret,** such as made-up test data: change the test data if you can. Otherwise add the printed line to `.gitleaksignore` on the base branch, in its own reviewed pull request, then run the scan again. An exception covers one line in one commit, so rebasing the branch needs a new one.
