@@ -7,7 +7,7 @@ One workflow, `.github/workflows/secret-scan-required.yml`, checks every pull re
 ## What it checks
 
 - Every commit a pull request adds, including lines later removed and changes made only in a merge commit.
-- It does not re-check history already on the base branch. Clean that up separately.
+- It does not re-check history already on the base branch. Clean that up separately. One exception: settling a merge conflict in a file git takes for binary can report a value that was already on the base branch.
 - Rules are gitleaks' defaults, the same for every repository. A repository's own custom rules are not used.
 - Exceptions come from the base branch, so a pull request cannot approve its own finding.
 - Findings are printed as `commit:file:rule:line`, never the value.

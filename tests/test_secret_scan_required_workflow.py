@@ -94,6 +94,8 @@ class SecretScanBehavior(unittest.TestCase):
         result = self.scan()
         self.assert_found(result, "code.ts")
         self.assertNotIn(text.split('"')[1], result.stdout + result.stderr)
+        for leftover in ["report.json", "scan.log"]:
+            self.assertNotIn(text.split('"')[1], (self.temp / leftover).read_text())
 
     def test_it_works_from_the_checkout_and_references_the_workflow_uses(self) -> None:
         clean = self.commit("code.ts", "export {};\n")
@@ -156,6 +158,12 @@ class SecretScanBehavior(unittest.TestCase):
 
     def test_a_file_git_takes_for_binary_is_still_read(self) -> None:
         self.commit("data.txt", "\0\n" + matching_text("binary"))
+        self.assert_found(self.scan(), "data.txt")
+
+    def test_a_file_git_takes_for_binary_is_read_in_a_merge_commit_too(self) -> None:
+        self.start_merge()
+        (self.repo / "shared.txt").write_text("both\n")
+        self.commit("data.txt", "\0\n" + matching_text("binary merge"))
         self.assert_found(self.scan(), "data.txt")
 
     def test_real_binary_files_pass(self) -> None:
