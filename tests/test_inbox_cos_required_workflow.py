@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -8,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "inbox-cos-required.yml"
 CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-SETUP_PYTHON_SHA = "5fda3b95a4ea91299a34e894583c3862153e4b97"
+SETUP_PYTHON_SHA = "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
 
 
 class InboxCosRequiredWorkflowTests(unittest.TestCase):
@@ -34,16 +36,50 @@ class InboxCosRequiredWorkflowTests(unittest.TestCase):
         guard = text.index('case "$REPOSITORY" in')
         checkout = text.index("uses: actions/checkout@")
         self.assertLess(guard, checkout)
-        self.assertIn("Elusor8/inbox-cos|Elusor8/.github)", text)
+        self.assertIn("Elusor8/zv-elusor-inbox-cos|Elusor8/.github)", text)
         self.assertIn('echo "::error::unrecognized required-workflow target: $REPOSITORY"', text)
         self.assertIn("exit 1", text)
+
+    def test_both_steps_accept_only_the_exact_repositories(self) -> None:
+        text = self.workflow_text()
+        targets = {
+            "Elusor8/zv-elusor-inbox-cos": ["-m pip install .[dev]", "-m pytest tests/ -q"],
+            "Elusor8/.github": ["-m unittest discover -s tests -v"],
+        }
+        rejected = [
+            "Elusor8/inbox-cos",
+            "Elusor8/renamed-inbox-cos",
+            "Elusor8/fakeinbox-cos",
+            "Elusor8/inbox-cos-tools",
+            "someone-else/inbox-cos",
+            "someone-else/zv-elusor-inbox-cos",
+        ]
+        for step, dispatch in [
+            ("Reject unrecognized required-workflow target", False),
+            ("Run the complete repository contract", True),
+        ]:
+            block = text.split(f"- name: {step}\n", 1)[1]
+            script = textwrap.dedent(block.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+            # Record the selected commands without installing packages or running nested tests.
+            script = 'python() { echo "$*"; }\n' + script
+            for repository in [*targets, *rejected]:
+                with self.subTest(step=step, repository=repository):
+                    result = subprocess.run(
+                        ["bash", "-ec", script], env={"REPOSITORY": repository}, capture_output=True, text=True
+                    )
+                    if repository in targets:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.splitlines(), targets[repository] if dispatch else [])
+                    else:
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout.strip(), f"::error::unrecognized required-workflow target: {repository}")
 
     def test_repository_contract_has_no_conditional_skip_path(self) -> None:
         text = self.workflow_text()
 
         self.assertNotRegex(text, r"(?m)^\s+if:\s*")
         self.assertIn('case "$REPOSITORY" in', text)
-        self.assertIn("Elusor8/inbox-cos)", text)
+        self.assertIn("Elusor8/zv-elusor-inbox-cos)", text)
         self.assertIn("Elusor8/.github)", text)
         self.assertIn("python -m pytest tests/ -q", text)
         self.assertIn("python -m unittest discover -s tests -v", text)
