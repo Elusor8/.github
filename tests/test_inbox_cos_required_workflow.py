@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "inbox-cos-required.yml"
 CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
-SETUP_PYTHON_SHA = "5fda3b95a4ea91299a34e894583c3862153e4b97"
+SETUP_PYTHON_SHA = "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
 
 
 class InboxCosRequiredWorkflowTests(unittest.TestCase):
@@ -45,6 +45,7 @@ class InboxCosRequiredWorkflowTests(unittest.TestCase):
         script = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
         for repository, accepted in [
             ("Elusor8/inbox-cos", True),
+            ("Elusor8/zv-elusor-inbox-cos", True),
             ("Elusor8/renamed-inbox-cos", True),
             ("Elusor8/.github", True),
             ("Elusor8/inbox-cos-tools", False),
